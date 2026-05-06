@@ -1,0 +1,59 @@
+services:
+  php-fpm:
+    build:
+      context: .
+      dockerfile: ./docker/common/php-fpm/Dockerfile
+      target: production
+    container_name: banglarchaka-ai-phase2-php-fpm-1
+    restart: unless-stopped
+    volumes:
+      - ./storage:/var/www/storage
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: ./docker/common/php-fpm/Dockerfile
+      target: production
+    container_name: banglarchaka-ai-phase2-scheduler-1
+    restart: unless-stopped
+    command: >
+      sh -c "echo '* * * * * cd /var/www && php artisan schedule:run >> /var/log/scheduler.log 2>&1'
+      | crontab - && crond -f -l 2"
+    volumes:
+      - ./storage:/var/www/storage
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16
+    container_name: banglarchaka-ai-phase2-postgres-1
+    restart: unless-stopped
+    ports:
+      - '${FORWARD_DB_PORT:-5433}:5432'
+    environment:
+      POSTGRES_DB: '${DB_DATABASE}'
+      POSTGRES_USER: '${DB_USERNAME}'
+      POSTGRES_PASSWORD: '${DB_PASSWORD}'
+    volumes:
+      - postgres-data-phase2:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-data-phase2:
